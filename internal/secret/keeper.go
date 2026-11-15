@@ -82,6 +82,29 @@ func (keeper *Keeper) Forget(routerID string) {
 	keeper.mu.Unlock()
 }
 
+// ReadUnlocked reads a named vault record with the unlock material of one router.
+// Ciphera and Infisical use the access token already kept for that router.
+// The returned value is not stored.
+func (k *Keeper) ReadUnlocked(ctx context.Context, routerID string, record Record) (string, error) {
+	k.mu.Lock()
+	material, unlocked := k.unlock[routerID]
+	k.mu.Unlock()
+	switch record.Kind {
+	case KindCiphera:
+		if !unlocked || material.AccessToken == "" {
+			return "", ErrLocked
+		}
+		return k.fetchCiphera(ctx, record, material.AccessToken)
+	case KindInfisical:
+		if !unlocked || material.AccessToken == "" {
+			return "", ErrLocked
+		}
+		return k.fetchInfisical(ctx, record, material.AccessToken)
+	default:
+		return "", ErrUnavailable
+	}
+}
+
 // Get returns the router password. Remote vaults are read at call time.
 func (k *Keeper) Get(ctx context.Context, routerID string, record Record) (string, error) {
 	k.mu.Lock()

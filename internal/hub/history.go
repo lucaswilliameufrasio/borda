@@ -84,7 +84,7 @@ func (store *Store) Events(id string) ([]Event, error) {
 	return events, nil
 }
 
-func (store *Store) notePath(routerID string, snapshot Snapshot) error {
+func (store *Store) notePath(routerID string, snapshot Snapshot) ([]pendingNotice, error) {
 	next := pathObservation{Known: true}
 	if snapshot.ActiveRoute != nil {
 		next.Gateway = snapshot.ActiveRoute.Gateway
@@ -101,16 +101,24 @@ func (store *Store) notePath(routerID string, snapshot Snapshot) error {
 	}
 	previous, seen := store.observations[routerID]
 	if seen && previous == next {
-		return nil
+		return nil, nil
 	}
 	changed := seen && pathChanged(previous, next)
 	store.observations[routerID] = next
-	if changed && snapshot.Check != nil && !snapshot.Check.Responding {
-		if err := store.appendEventLocked(routerID, ReasonCheckFailed, store.clock()); err != nil {
-			return err
+	var notices []pendingNotice
+	if changed {
+		observedAt := store.clock()
+		if snapshot.Check != nil && !snapshot.Check.Responding {
+			if err := store.appendEventLocked(routerID, ReasonCheckFailed, observedAt); err != nil {
+				return nil, err
+			}
 		}
+		notices = []pendingNotice{pathChangeNotice(routerID, snapshot, next, observedAt)}
 	}
-	return store.saveHistoryLocked()
+	if err := store.saveHistoryLocked(); err != nil {
+		return nil, err
+	}
+	return notices, nil
 }
 
 func (store *Store) noteProof(routerID string, started time.Time, restored bool) error {

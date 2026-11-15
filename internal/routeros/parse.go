@@ -1,9 +1,14 @@
 package routeros
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 )
+
+var loginMessagePattern = regexp.MustCompile(`^user ([A-Za-z0-9._-]{1,64}) logged in(?: from \S+)? via ([A-Za-z0-9][A-Za-z0-9._()-]{0,39})$`)
+var loginTimePattern = regexp.MustCompile(`^[0-9A-Za-z:./ -]{1,40}$`)
+var packageNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,40}$`)
 
 // ParseReading reads the tab-separated snapshot produced by ReadScript.
 func ParseReading(output string) Reading {
@@ -116,6 +121,19 @@ func ParseReading(output string) Reading {
 					Comment:       fields[4],
 				})
 			}
+		case "login":
+			if login, ok := parseLogin(fields); ok {
+				reading.Logins = append(reading.Logins, login)
+			}
+		case "package":
+			if len(fields) >= 3 && packageNamePattern.MatchString(fields[1]) && packageNamePattern.MatchString(fields[2]) {
+				reading.Packages = append(reading.Packages, Package{Name: fields[1], Version: fields[2]})
+			}
+		case "update":
+			if len(fields) >= 3 {
+				reading.UpdateInstalled = fields[1]
+				reading.UpdateLatest = fields[2]
+			}
 		case "check":
 			if len(fields) >= 2 {
 				received, err := strconv.Atoi(fields[1])
@@ -126,6 +144,18 @@ func ParseReading(output string) Reading {
 		}
 	}
 	return reading
+}
+
+func parseLogin(fields []string) (Login, bool) {
+	if len(fields) < 3 || !loginTimePattern.MatchString(fields[1]) {
+		return Login{}, false
+	}
+	message := strings.Join(fields[2:], "\t")
+	match := loginMessagePattern.FindStringSubmatch(message)
+	if match == nil {
+		return Login{}, false
+	}
+	return Login{Time: fields[1], User: match[1], Via: match[2]}, true
 }
 
 func interfaceFromImmediate(immediate string, gateway string) string {

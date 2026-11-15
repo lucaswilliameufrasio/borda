@@ -61,6 +61,19 @@ type LTE struct {
 	Running bool
 }
 
+// Login is one successful router login. It keeps the user and the way in, not the source address.
+type Login struct {
+	Time string
+	User string
+	Via  string
+}
+
+// Package is one installed RouterOS package.
+type Package struct {
+	Name    string
+	Version string
+}
+
 // Reading is the parsed read-only output.
 type Reading struct {
 	IdentityName    string
@@ -75,6 +88,10 @@ type Reading struct {
 	DHCPClients     []DHCPClient
 	NAT             []NATRule
 	BridgePorts     []BridgePort
+	Logins          []Login
+	Packages        []Package
+	UpdateInstalled string
+	UpdateLatest    string
 	CheckReceived   *int
 }
 

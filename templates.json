@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": "ops-notice-discord-v1",
+      "application_id": null,
+      "template_key": "ops.notice",
+      "name": "Aviso operacional",
+      "channel": "discord",
+      "locale": "pt-BR",
+      "editor_mode": "text",
+      "text_source": "{{title}}\n\n{{text}}",
+      "variables": [
+        {
+          "key": "title",
+          "label": "Título",
+          "type": "string",
+          "required": true,
+          "example": "Troca de caminho"
+        },
+        {
+          "key": "text",
+          "label": "Texto",
+          "type": "string",
+          "required": true,
+          "example": "O caminho ativo passou para ether1, distância 1. A checagem responde. Não há reserva no ar."
+        }
+      ],
+      "preview_data": {
+        "title": "Troca de caminho",
+        "text": "O caminho ativo passou para ether1, distância 1. A checagem responde. Não há reserva no ar."
+      }
+    },
+    {
+      "id": "ops-notice-telegram-v1",
+      "application_id": null,
+      "template_key": "ops.notice",
+      "name": "Aviso operacional",
+      "channel": "telegram",
+      "locale": "pt-BR",
+      "editor_mode": "text",
+      "text_source": "{{title}}\n\n{{text}}",
+      "variables": [
+        {
+          "key": "title",
+          "label": "Título",
+          "type": "string",
+          "required": true,
+          "example": "Troca de caminho"
+        },
+        {
+          "key": "text",
+          "label": "Texto",
+          "type": "string",
+          "required": true,
+          "example": "O caminho ativo passou para ether1, distância 1. A checagem responde. Não há reserva no ar."
+        }
+      ],
+      "preview_data": {
+        "title": "Troca de caminho",
+        "text": "O caminho ativo passou para ether1, distância 1. A checagem responde. Não há reserva no ar."
+      }
+    }
+  ]
+}

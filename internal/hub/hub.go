@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -84,14 +85,18 @@ type fileState struct {
 
 // Store is the local router registry. Passwords stay in the keeper.
 type Store struct {
-	dir          string
-	path         string
-	historyPath  string
-	linksPath    string
-	presencePath string
-	keeper       *secret.Keeper
-	reader       routeros.Reader
-	now          func() time.Time
+	dir             string
+	path            string
+	historyPath     string
+	linksPath       string
+	presencePath    string
+	noticeFile      string
+	noticeStatePath string
+	noticeClient    *http.Client
+	notices         *noticeConfig
+	keeper          *secret.Keeper
+	reader          routeros.Reader
+	now             func() time.Time
 
 	mu           sync.Mutex
 	routers      []storedRouter
@@ -99,6 +104,8 @@ type Store struct {
 	events       []storedEvent
 	links        []storedLink
 	presence     []storedPresence
+	loginSeen    map[string]loginMemory
+	versions     map[string]versionMemory
 }
 
 func Open(dir string, keeper *secret.Keeper, reader routeros.Reader) (*Store, error) {
@@ -106,18 +113,23 @@ func Open(dir string, keeper *secret.Keeper, reader routeros.Reader) (*Store, er
 		return nil, err
 	}
 	store := &Store{
-		dir:          dir,
-		path:         filepath.Join(dir, "routers.json"),
-		historyPath:  filepath.Join(dir, "events.json"),
-		linksPath:    filepath.Join(dir, "links.json"),
-		presencePath: filepath.Join(dir, "presence.json"),
-		keeper:       keeper,
-		reader:       reader,
-		routers:      []storedRouter{},
-		observations: map[string]pathObservation{},
-		events:       []storedEvent{},
-		links:        []storedLink{},
-		presence:     []storedPresence{},
+		dir:             dir,
+		path:            filepath.Join(dir, "routers.json"),
+		historyPath:     filepath.Join(dir, "events.json"),
+		linksPath:       filepath.Join(dir, "links.json"),
+		presencePath:    filepath.Join(dir, "presence.json"),
+		noticeFile:      filepath.Join(dir, "notices.json"),
+		noticeStatePath: filepath.Join(dir, "notice-state.json"),
+		noticeClient:    newNoticeClient(),
+		keeper:          keeper,
+		reader:          reader,
+		routers:         []storedRouter{},
+		observations:    map[string]pathObservation{},
+		events:          []storedEvent{},
+		links:           []storedLink{},
+		presence:        []storedPresence{},
+		loginSeen:       map[string]loginMemory{},
+		versions:        map[string]versionMemory{},
 	}
 	if err := store.load(); err != nil {
 		return nil, err
@@ -129,6 +141,12 @@ func Open(dir string, keeper *secret.Keeper, reader routeros.Reader) (*Store, er
 		return nil, err
 	}
 	if err := store.loadPresence(); err != nil {
+		return nil, err
+	}
+	if err := store.loadNotices(); err != nil {
+		return nil, err
+	}
+	if err := store.loadNoticeState(); err != nil {
 		return nil, err
 	}
 	return store, nil
@@ -236,7 +254,8 @@ func (store *Store) Snapshot(ctx context.Context, id string) (Snapshot, error) {
 		return snapshot, nil
 	}
 	filled := fillConnected(snapshot, router, reading)
-	if err := store.notePath(router.ID, filled); err != nil {
+	pathNotices, err := store.notePath(router.ID, filled)
+	if err != nil {
 		return Snapshot{}, err
 	}
 	if filled.Devices == nil {
@@ -248,6 +267,11 @@ func (store *Store) Snapshot(ctx context.Context, id string) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	filled.Devices = &devices
+	watchNotices, err := store.noteWatch(router.ID, filled.Name, reading)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	store.publishNotices(ctx, router.ID, append(pathNotices, watchNotices...))
 	return filled, nil
 }
 

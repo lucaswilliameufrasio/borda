@@ -47,6 +47,45 @@ func TestShouldReadCipheraSecretWithoutStoringIt(t *testing.T) {
 	}
 }
 
+func TestShouldReadAnotherCipheraKeyWithTheSameUnlock(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer token-1" {
+			t.Errorf("missing bearer")
+		}
+		_, _ = w.Write([]byte(`[{"key":"ROUTER_PASSWORD","value":"from-ciphera"},{"key":"APPLICATION_KEY","value":"test-application-key"}]`))
+	}))
+	defer server.Close()
+
+	dir := t.TempDir()
+	keeper := NewKeeper(dir, NewMemoryKeyring(), server.Client())
+	router := Record{Kind: KindCiphera, APIURL: server.URL, ProjectID: "proj", Environment: "read-only", SecretKey: "ROUTER_PASSWORD"}
+	if err := keeper.Put(context.Background(), "r1", router, Material{AccessToken: "token-1"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	notice := Record{Kind: KindCiphera, APIURL: server.URL, ProjectID: "proj", Environment: "read-only", SecretKey: "APPLICATION_KEY"}
+	got, err := keeper.ReadUnlocked(context.Background(), "r1", notice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "test-application-key" {
+		t.Fatalf("got %q", got)
+	}
+	keeper.Forget("r1")
+	if _, err := keeper.ReadUnlocked(context.Background(), "r1", notice); err != ErrLocked {
+		t.Fatalf("err %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		body, readErr := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if readErr == nil && stringIndex(body, []byte("test-application-key")) >= 0 {
+			t.Fatal("application key was written to disk")
+		}
+	}
+}
+
 func TestShouldReadInfisicalSecret(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v3/secrets/raw/ROUTER_PASSWORD" {

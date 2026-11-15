@@ -13,6 +13,9 @@ func TestShouldParseActiveRouteAndRejectWritesInScript(t *testing.T) {
 	if !contains(script, `/ping address="192.0.2.1"`) || !contains(script, "proplist=received") {
 		t.Fatal("script missing check")
 	}
+	if !contains(script, `/log find where message~"logged in"`) || !contains(script, "/system package find") || !contains(script, "/system package update get installed-version") {
+		t.Fatal("script missing login or package read")
+	}
 	for _, line := range splitLines(script) {
 		if contains(line, "{") && !contains(line, "}") {
 			t.Fatalf("command block is split across lines: %s", line)
@@ -46,6 +49,19 @@ func TestShouldParseActiveRouteAndRejectWritesInScript(t *testing.T) {
 	}
 	if reading.CheckReceived == nil || *reading.CheckReceived != 1 {
 		t.Fatal("check")
+	}
+	watched := ParseReading("login\t12:00:01\tuser admin logged in from 192.0.2.10 via ssh\n" +
+		"login\t12:00:02\tlogin failure for user admin from 192.0.2.10 via ssh\n" +
+		"package\trouteros\t7.1\n" +
+		"update\t7.1\t7.2\n")
+	if len(watched.Logins) != 1 || watched.Logins[0].User != "admin" || watched.Logins[0].Via != "ssh" || watched.Logins[0].Time != "12:00:01" {
+		t.Fatalf("logins %#v", watched.Logins)
+	}
+	if len(watched.Packages) != 1 || watched.Packages[0].Name != "routeros" || watched.Packages[0].Version != "7.1" {
+		t.Fatalf("packages %#v", watched.Packages)
+	}
+	if watched.UpdateInstalled != "7.1" || watched.UpdateLatest != "7.2" {
+		t.Fatalf("update %s %s", watched.UpdateInstalled, watched.UpdateLatest)
 	}
 	devices := DevicesFrom(reading)
 	if len(devices) != 2 || devices[1].Name != "phone" || devices[0].Name != "camera" {

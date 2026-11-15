@@ -15,6 +15,35 @@ O modo `memory` não abre SSH. Ele responde por quatro endereços de exemplo: `c
 
 A API escuta apenas em loopback. O cadastro fica em `./data`, que não entra no Git.
 
+## Avisos
+
+`data/notices.json` é opcional. Sem esse arquivo, o hub só guarda o histórico. Com ele, a instalação que grava a leitura publica um texto quando o caminho ativo muda: outra interface, outra distância ou outro gateway. A primeira leitura só marca a base. A leitura seguinte do mesmo caminho não publica de novo. Uma checagem que só passa a responder, ou a deixar de responder, também não publica.
+
+O arquivo não leva a chave. Ele aponta `discord` ou `telegram`, o modelo e um segredo já existente no Ciphera ou no Infisical. A chave de envio é lida com o token que desbloqueou o roteador, e outro segredo no mesmo cofre. O modelo `ops.notice` está em `templates.json`, com as variáveis `title` e `text`, em Discord e em Telegram. O deploy do dashboard publica esse manifesto, com a chave de deploy, antes da versão nova receber tráfego. A chave de envio não publica modelo. A mensagem sai em `POST /v1/messages`, com `Idempotency-Key` e sem destinatário: o destino é o que já está ativo nesse canal.
+
+O texto da troca diz o nome do roteador, a interface, a distância, se a checagem responde e se a reserva está no ar. O endereço do gateway fica de fora. O mesmo arquivo também publica um acesso novo e uma versão nova. A primeira leitura guarda os acessos e a versão que já estão no roteador e não avisa. Um acesso seguinte avisa uma vez, com o usuário e a via, sem o endereço de origem. Saem no máximo oito acessos novos por leitura. O firmware e os pacotes instalados avisam uma vez para cada conjunto novo. Uma versão disponível, diferente da instalada, avisa uma vez para cada número novo.
+
+Se o serviço não responder, ou se a chave não abrir, a leitura e o histórico continuam. Esse aviso não é repetido. `"enabled": false` não publica. Um arquivo inválido impede a abertura.
+
+Cada instalação configurada publica a própria leitura. Não há eleição. A máquina que só mostra o painel fica sem esse arquivo.
+
+```json
+{
+  "enabled": true,
+  "base_url": "https://avisos.example",
+  "channel": "discord",
+  "template": "ops.notice",
+  "locale": "pt-BR",
+  "vault": {
+    "kind": "ciphera",
+    "api_url": "https://cofre.example",
+    "project_id": "projeto",
+    "environment": "ambiente",
+    "secret_key": "APPLICATION_KEY"
+  }
+}
+```
+
 ## Frontend
 
 ```sh

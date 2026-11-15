@@ -23,6 +23,9 @@ func ReadScript(checkAddress string) (string, error) {
 		`:foreach i in=[/interface bridge port find] do={ :put ("bridge` + tab + `" . [/interface bridge port get $i interface] . "` + tab + `" . [/interface bridge port get $i bridge]) }`,
 		`:foreach i in=[/ip dhcp-client find] do={ :put ("dhcp` + tab + `" . [/ip dhcp-client get $i interface] . "` + tab + `" . [/ip dhcp-client get $i default-route-distance] . "` + tab + `" . [/ip dhcp-client get $i comment]) }`,
 		`:foreach i in=[/ip firewall nat find] do={ :put ("nat` + tab + `" . [/ip firewall nat get $i chain] . "` + tab + `" . [/ip firewall nat get $i action] . "` + tab + `" . [/ip firewall nat get $i out-interface] . "` + tab + `" . [/ip firewall nat get $i comment]) }`,
+		`:do { :foreach i in=[/log find where message~"logged in"] do={ :put ("login` + tab + `" . [/log get $i time] . "` + tab + `" . [/log get $i message]) } } on-error={}`,
+		`:do { :foreach i in=[/system package find] do={ :put ("package` + tab + `" . [/system package get $i name] . "` + tab + `" . [/system package get $i version]) } } on-error={}`,
+		`:do { :put ("update` + tab + `" . [/system package update get installed-version] . "` + tab + `" . [/system package update get latest-version]) } on-error={}`,
 	}
 	if checkAddress != "" {
 		if !safeCheckAddress.MatchString(checkAddress) {
