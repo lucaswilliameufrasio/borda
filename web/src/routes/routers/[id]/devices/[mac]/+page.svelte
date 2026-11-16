@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { m } from '#lib/paraglide/messages.js';
+	import { ApiError } from '#lib/routers/model.ts';
+	import type { DeviceResolved } from './+page.ts';
 
 	let { data } = $props();
 
@@ -49,29 +51,27 @@
 	}
 </script>
 
-{#if data.state.type === 'error'}
-	<p class="crumb"><a href={resolve('/')}>{m.back()}</a></p>
-	<p class="banner banner-alert">{errorText(data.state.message)}</p>
-{:else}
+{#snippet shown(state: DeviceResolved)}
 	<p class="crumb">
-		<a href={resolve('/routers/[id]', { id: data.state.router.id })}>{m.back()}</a>
+		<a href={resolve('/routers/[id]', { id: state.router.id })}>{m.back()}</a>
 	</p>
-	{#if data.state.type === 'session-failed'}
+	{#if state.type === 'session-failed'}
 		<div class="page-head">
-			<h2>{data.state.router.name}</h2>
+			<h2>{state.router.name}</h2>
 		</div>
-		<p class={sessionClass(data.state.session)}>{sessionText(data.state.session)}</p>
-	{:else if data.state.type === 'missing'}
+		<p class={sessionClass(state.session)}>{sessionText(state.session)}</p>
+	{:else if state.type === 'missing'}
 		<div class="page-head">
-			<h2>{data.state.router.name}</h2>
+			<h2>{state.router.name}</h2>
 		</div>
 		<p class="banner banner-locked">{m.deviceMissing()}</p>
 	{:else}
-		{@const device = data.state.device}
+		{@const device = state.device}
 		<div class="page-head">
 			<div>
 				<h2>{device.name ?? m.deviceNoName()}</h2>
 				<p class="meta"><span class="mono">{device.mac}</span></p>
+				<p class="meta">{m.localReading()}</p>
 			</div>
 		</div>
 		<section class="metrics" aria-label={m.devicesTitle()}>
@@ -91,10 +91,10 @@
 		<section class="panel">
 			<h2>{m.deviceExit()}</h2>
 			<p class="meta">{m.deviceExitNote()}</p>
-			{#if data.state.activeRoute === undefined}
+			{#if state.activeRoute === undefined}
 				<p class="empty">{m.noDefaultRoute()}</p>
 			{:else}
-				{@const route = data.state.activeRoute}
+				{@const route = state.activeRoute}
 				<section class="metrics" aria-label={m.deviceExit()}>
 					<article class="metric">
 						<span class="kicker">{m.gateway()}</span>
@@ -112,4 +112,25 @@
 			{/if}
 		</section>
 	{/if}
+{/snippet}
+
+{#if data.state.type === 'error'}
+	<p class="crumb"><a href={resolve('/')}>{m.back()}</a></p>
+	<p class="banner banner-alert">{errorText(data.state.message)}</p>
+{:else if data.state.type === 'pending'}
+	<p class="crumb">
+		<a href={resolve('/routers/[id]', { id: data.state.router.id })}>{m.back()}</a>
+	</p>
+	{#await data.state.reading}
+		<div class="page-head">
+			<h2>{data.state.router.name}</h2>
+		</div>
+		<p class="meta" role="status">{m.loading()}</p>
+	{:then state}
+		{@render shown(state)}
+	{:catch caught}
+		<p class="banner banner-alert">{errorText(caught instanceof ApiError ? caught.message : '')}</p>
+	{/await}
+{:else}
+	{@render shown(data.state)}
 {/if}

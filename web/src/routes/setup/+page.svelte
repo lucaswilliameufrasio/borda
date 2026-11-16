@@ -115,6 +115,7 @@
 			<label>
 				{m.fieldHost()}
 				<input name="host" autocomplete="off" />
+				<span class="hint">{m.hostHint()}</span>
 				{#if messageFor('host') !== undefined}
 					<span class="error">{messageFor('host')}</span>
 				{/if}
@@ -192,22 +193,26 @@
 				<label>
 					{m.fieldRouterPassword()}
 					<input name="router_password" type="password" autocomplete="new-password" />
+					<span class="hint">{m.routerPasswordFileHint()}</span>
 				</label>
 				<label>
 					{m.fieldVaultPassphrase()}
 					<input name="vault_passphrase" type="password" autocomplete="new-password" />
+					<span class="hint">{m.vaultPassphraseHint()}</span>
 				</label>
 			{/if}
 			{#if vault.type === 'keychain'}
 				<label>
 					{m.fieldRouterPassword()}
 					<input name="router_password" type="password" autocomplete="new-password" />
+					<span class="hint">{m.routerPasswordKeychainHint()}</span>
 				</label>
 			{/if}
 			{#if vault.type === 'ciphera' || vault.type === 'infisical'}
 				<label>
 					{m.fieldApiUrl()}
 					<input name="api_url" autocomplete="off" />
+					<span class="hint">{m.vaultApiHint()}</span>
 				</label>
 				<label>
 					{m.fieldProject()}
@@ -221,17 +226,20 @@
 					<label>
 						{m.fieldSecretKey()}
 						<input name="secret_key" autocomplete="off" />
+						<span class="hint">{m.secretNameHint()}</span>
 					</label>
 				{/if}
 				{#if vault.type === 'infisical'}
 					<label>
 						{m.fieldSecretName()}
 						<input name="secret_name" autocomplete="off" />
+						<span class="hint">{m.secretNameHint()}</span>
 					</label>
 				{/if}
 				<label>
 					{m.fieldAccessToken()}
 					<input name="access_token" type="password" autocomplete="new-password" />
+					<span class="hint">{m.accessTokenHint()}</span>
 				</label>
 			{/if}
 			{#if messageFor('vault') !== undefined}

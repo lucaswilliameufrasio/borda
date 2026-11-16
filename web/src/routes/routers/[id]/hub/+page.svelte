@@ -104,6 +104,7 @@
 	{#if screen.type === 'rejected'}
 		<p class="banner banner-alert">{errorText(screen.message)}</p>
 	{:else if screen.view.linked}
+		<p class="meta">{m.localReading()}</p>
 		<p class="banner">{sessionText(screen.view.portrait.session)}</p>
 		<section class="metrics" aria-label={m.hubTitle()}>
 			<article class="metric">

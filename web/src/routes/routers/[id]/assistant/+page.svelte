@@ -116,6 +116,7 @@
 		</div>
 	</div>
 	<p class="meta">{m.assistantNote()}</p>
+	<p class="meta">{m.localReading()}</p>
 	<form class="panel panel-wide" onsubmit={submitQuestion}>
 		<label>
 			{m.assistantQuestion()}

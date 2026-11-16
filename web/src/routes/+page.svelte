@@ -30,6 +30,7 @@
 	<h2>{m.listTitle()}</h2>
 	<a class="button" href={resolve('/setup')}>{m.navSetup()}</a>
 </div>
+<p class="meta">{m.localReading()}</p>
 
 {#if data.page.type === 'error'}
 	<p class="banner banner-alert">{errorText(data.page.message)}</p>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { navigating } from '$app/state';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale, setLocale } from '#lib/paraglide/runtime.js';
 	import '../app.css';
@@ -34,6 +35,9 @@
 		</div>
 	</header>
 	<main>
+		{#if navigating.to}
+			<p class="meta" role="status">{m.loading()}</p>
+		{/if}
 		{@render children()}
 	</main>
 </div>

@@ -64,12 +64,19 @@
 		return 'banner banner-alert';
 	}
 
+	function unlockLabel(): string {
+		if (unlock.type === 'submitting') {
+			return m.loading();
+		}
+		return m.unlock();
+	}
+
 	async function submitUnlock(event: SubmitEvent) {
 		event.preventDefault();
 		if (unlock.type === 'submitting') {
 			return;
 		}
-		if (data.state.type !== 'ready' || data.state.view.type !== 'session-failed') {
+		if (data.state.type !== 'ready') {
 			return;
 		}
 		const form = formElement(event);
@@ -84,8 +91,8 @@
 				formString(formData, 'vault_passphrase'),
 				formString(formData, 'access_token'),
 			);
-			unlock = { type: 'idle' };
 			await invalidateAll();
+			unlock = { type: 'idle' };
 		} catch (error) {
 			if (error instanceof ApiError) {
 				const vaultMessage = fieldMessage(error.fieldErrors, 'vault');
@@ -105,8 +112,15 @@
 
 {#if data.state.type === 'error'}
 	<p class="banner banner-alert">{errorText(data.state.message)}</p>
-{:else if data.state.view.type === 'session-failed'}
-	{@const failed = data.state.view}
+{:else}
+	{#await data.state.reading}
+		<div class="page-head">
+			<h2>{data.state.router.name}</h2>
+		</div>
+		<p class="meta" role="status">{m.loading()}</p>
+	{:then view}
+		{#if view.type === 'session-failed'}
+	{@const failed = view}
 	{@const router = data.state.router}
 	<div class="page-head">
 		<div>
@@ -125,23 +139,25 @@
 				<label>
 					{m.fieldVaultPassphrase()}
 					<input name="vault_passphrase" type="password" autocomplete="new-password" />
+					<span class="hint">{m.vaultPassphraseHint()}</span>
 				</label>
 			{:else}
 				<label>
 					{m.fieldAccessToken()}
 					<input name="access_token" type="password" autocomplete="new-password" />
+					<span class="hint">{m.accessTokenHint()}</span>
 				</label>
 			{/if}
 			{#if unlock.type === 'rejected'}
 				<p class="error">{errorText(unlock.message)}</p>
 			{/if}
 			<div class="actions">
-				<button type="submit" disabled={unlock.type === 'submitting'}>{m.unlock()}</button>
+				<button type="submit" disabled={unlock.type === 'submitting'}>{unlockLabel()}</button>
 			</div>
 		</form>
 	{/if}
 {:else}
-	{@const snapshot = data.state.view.snapshot}
+	{@const snapshot = view.snapshot}
 	<div class="page-head">
 		<div>
 			<h2>{data.state.router.name}</h2>
@@ -160,7 +176,8 @@
 			<a class="button button-quiet" href={resolve('/routers/[id]/wan', { id: data.state.router.id })}>{m.wanNav()}</a>
 		</div>
 	</div>
-	{#if data.state.view.type === 'empty-route'}
+	<p class="meta">{m.localReading()}</p>
+	{#if view.type === 'empty-route'}
 		<p class="banner banner-locked">{m.noDefaultRoute()}</p>
 	{:else if snapshot.activeRoute !== undefined}
 		{@const route = snapshot.activeRoute}
@@ -199,6 +216,10 @@
 	<div class="panels">
 		{@render tables(snapshot, data.state.router.id)}
 	</div>
+		{/if}
+	{:catch}
+		<p class="banner banner-alert">{m.loadError()}</p>
+	{/await}
 {/if}
 
 {#snippet tables(snapshot: Snapshot, routerId: string)}
