@@ -6,7 +6,8 @@ import (
 	"strings"
 )
 
-var loginMessagePattern = regexp.MustCompile(`^user ([A-Za-z0-9._-]{1,64}) logged in(?: from \S+)? via ([A-Za-z0-9][A-Za-z0-9._()-]{0,39})$`)
+var loginSuccessPattern = regexp.MustCompile(`^user ([A-Za-z0-9._-]{1,64}) logged in(?: from (\S+))? via ([A-Za-z0-9][A-Za-z0-9._()-]{0,39})$`)
+var loginFailurePattern = regexp.MustCompile(`^login failure for user ([A-Za-z0-9._-]{1,64})(?: from (\S+))? via ([A-Za-z0-9][A-Za-z0-9._()-]{0,39})$`)
 var loginTimePattern = regexp.MustCompile(`^[0-9A-Za-z:./ -]{1,40}$`)
 var packageNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,40}$`)
 
@@ -122,8 +123,16 @@ func ParseReading(output string) Reading {
 				})
 			}
 		case "login":
-			if login, ok := parseLogin(fields); ok {
+			if login, ok := parseLogin(fields, false); ok {
 				reading.Logins = append(reading.Logins, login)
+			}
+		case "failure":
+			if login, ok := parseLogin(fields, true); ok {
+				reading.Logins = append(reading.Logins, login)
+			}
+		case "session":
+			if len(fields) >= 4 && fields[1] != "" && fields[2] != "" && fields[3] != "" {
+				reading.Sessions = append(reading.Sessions, Session{User: fields[1], Address: fields[2], Via: fields[3]})
 			}
 		case "package":
 			if len(fields) >= 3 && packageNamePattern.MatchString(fields[1]) && packageNamePattern.MatchString(fields[2]) {
@@ -146,16 +155,20 @@ func ParseReading(output string) Reading {
 	return reading
 }
 
-func parseLogin(fields []string) (Login, bool) {
+func parseLogin(fields []string, failed bool) (Login, bool) {
 	if len(fields) < 3 || !loginTimePattern.MatchString(fields[1]) {
 		return Login{}, false
 	}
 	message := strings.Join(fields[2:], "\t")
-	match := loginMessagePattern.FindStringSubmatch(message)
+	pattern := loginSuccessPattern
+	if failed {
+		pattern = loginFailurePattern
+	}
+	match := pattern.FindStringSubmatch(message)
 	if match == nil {
 		return Login{}, false
 	}
-	return Login{Time: fields[1], User: match[1], Via: match[2]}, true
+	return Login{Time: fields[1], User: match[1], Via: match[3], Source: match[2], Failed: failed}, true
 }
 
 func interfaceFromImmediate(immediate string, gateway string) string {

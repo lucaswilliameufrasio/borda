@@ -61,11 +61,21 @@ type LTE struct {
 	Running bool
 }
 
-// Login is one successful router login. It keeps the user and the way in, not the source address.
+// Login is one router login line. Source is the address in that line, when the router wrote one.
+// Failed is a rejected attempt. The line does not carry a MAC.
 type Login struct {
-	Time string
-	User string
-	Via  string
+	Time   string
+	User   string
+	Via    string
+	Source string
+	Failed bool
+}
+
+// Session is one user logged in while the reading ran.
+type Session struct {
+	User    string
+	Address string
+	Via     string
 }
 
 // Package is one installed RouterOS package.
@@ -89,6 +99,7 @@ type Reading struct {
 	NAT             []NATRule
 	BridgePorts     []BridgePort
 	Logins          []Login
+	Sessions        []Session
 	Packages        []Package
 	UpdateInstalled string
 	UpdateLatest    string

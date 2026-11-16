@@ -15,6 +15,7 @@ import (
 )
 
 var versionShownPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.()+ -]{0,63}$`)
+var macPattern = regexp.MustCompile(`^[0-9A-F]{2}(?::[0-9A-F]{2}){5}$`)
 
 const (
 	maxNewLogins         = 8
@@ -86,7 +87,7 @@ func (store *Store) loadNoticeState() error {
 	return nil
 }
 
-func (store *Store) noteWatch(routerID string, name string, reading routeros.Reading) ([]pendingNotice, error) {
+func (store *Store) noteWatch(routerID string, name string, username string, reading routeros.Reading) ([]pendingNotice, error) {
 	if store.notices == nil || !store.notices.enabled {
 		return nil, nil
 	}
@@ -98,7 +99,7 @@ func (store *Store) noteWatch(routerID string, name string, reading routeros.Rea
 	if store.versions == nil {
 		store.versions = map[string]versionMemory{}
 	}
-	loginNotices, loginDirty := store.noteLoginsLocked(routerID, name, reading.Logins)
+	loginNotices, loginDirty := store.noteLoginsLocked(routerID, name, username, reading)
 	versionNotices, versionDirty := store.noteVersionLocked(routerID, name, reading)
 	if loginDirty || versionDirty {
 		if err := store.saveNoticeStateLocked(); err != nil {
@@ -108,7 +109,8 @@ func (store *Store) noteWatch(routerID string, name string, reading routeros.Rea
 	return append(loginNotices, versionNotices...), nil
 }
 
-func (store *Store) noteLoginsLocked(routerID string, name string, logins []routeros.Login) ([]pendingNotice, bool) {
+func (store *Store) noteLoginsLocked(routerID string, name string, username string, reading routeros.Reading) ([]pendingNotice, bool) {
+	logins := reading.Logins
 	memory := store.loginSeen[routerID]
 	if !memory.Known {
 		seen := make([]string, 0, len(logins))
@@ -124,10 +126,19 @@ func (store *Store) noteLoginsLocked(routerID string, name string, logins []rout
 	for _, seen := range memory.Seen {
 		known[seen] = true
 	}
+	devices := routeros.DevicesFrom(reading)
+	reader, readerKnown := readerAddress(username, reading.Sessions)
 	notices := make([]pendingNotice, 0)
+	migrated := false
 	for _, login := range logins {
 		fingerprint := loginFingerprint(login)
 		if known[fingerprint] {
+			continue
+		}
+		if known[legacyLoginFingerprint(login)] {
+			known[fingerprint] = true
+			memory.Seen = append(memory.Seen, fingerprint)
+			migrated = true
 			continue
 		}
 		if len(notices) == maxNewLogins {
@@ -135,9 +146,9 @@ func (store *Store) noteLoginsLocked(routerID string, name string, logins []rout
 		}
 		known[fingerprint] = true
 		memory.Seen = append(memory.Seen, fingerprint)
-		notices = append(notices, loginNotice(routerID, name, login, store.clock()))
+		notices = append(notices, loginNotice(routerID, name, username, login, devices, reader, readerKnown, store.clock()))
 	}
-	if len(notices) == 0 {
+	if len(notices) == 0 && !migrated {
 		return nil, false
 	}
 	memory.Seen = capLogins(memory.Seen)
@@ -167,10 +178,14 @@ func (store *Store) noteVersionLocked(routerID string, name string, reading rout
 	at := store.clock()
 	notices := make([]pendingNotice, 0)
 	if previous.Installed != current.Installed || previous.Packages != current.Packages {
-		notices = append(notices, firmwareNotice(routerID, name, previous, current, reading.Packages, at))
+		notice := firmwareNotice(routerID, name, previous, current, reading.Packages, at)
+		notice.text = notice.text + seenAtText(at)
+		notices = append(notices, notice)
 	}
 	if current.Latest != "" && current.Latest != current.Installed && current.Latest != previous.Latest {
-		notices = append(notices, availableUpdateNotice(routerID, name, current.Installed, current.Latest, at))
+		notice := availableUpdateNotice(routerID, name, current.Installed, current.Latest, at)
+		notice.text = notice.text + seenAtText(at)
+		notices = append(notices, notice)
 	}
 	store.versions[routerID] = current
 	return notices, true
@@ -197,6 +212,17 @@ func (store *Store) saveNoticeStateLocked() error {
 }
 
 func loginFingerprint(login routeros.Login) string {
+	kind := "ok"
+	if login.Failed {
+		kind = "fail"
+	}
+	return kind + "\n" + login.Time + "\n" + login.User + "\n" + login.Via + "\n" + login.Source
+}
+
+func legacyLoginFingerprint(login routeros.Login) string {
+	if login.Failed {
+		return ""
+	}
 	return login.Time + "\n" + login.User + "\n" + login.Via
 }
 
@@ -207,13 +233,109 @@ func capLogins(seen []string) []string {
 	return seen[len(seen)-maxRememberedLogins:]
 }
 
-func loginNotice(routerID string, name string, login routeros.Login, at time.Time) pendingNotice {
+func loginNotice(routerID string, name string, username string, login routeros.Login, devices []routeros.Device, reader string, readerKnown bool, at time.Time) pendingNotice {
 	subject := noticeLabel(name, "O roteador")
+	title := "Acesso ao roteador"
+	action := "o usuário " + login.User + " entrou por " + login.Via
+	if login.Failed {
+		title = "Falha de acesso"
+		action = "falha de entrada do usuário " + login.User + " por " + login.Via
+	}
+	text := subject + ": " + action + " às " + login.Time + " no relógio do roteador, " + loginSourceText(login, devices) + "."
+	text = text + originClause(login, username, reader, readerKnown)
 	return pendingNotice{
 		key:   noticeKey("login", routerID, loginFingerprint(login), at),
-		title: "Acesso ao roteador",
-		text:  subject + ": o usuário " + login.User + " entrou por " + login.Via + ".",
+		title: title,
+		text:  text,
 	}
+}
+
+func loginSourceText(login routeros.Login, devices []routeros.Device) string {
+	source := displaySource(login.Source)
+	if source == "" {
+		return "sem endereço de origem no log"
+	}
+	device, found := deviceAt(devices, source)
+	if !found {
+		return "a partir de " + source
+	}
+	name := noticeLabel(device.Name, "")
+	mac := ""
+	if macPattern.MatchString(device.MAC) {
+		mac = device.MAC
+	}
+	if name != "" && mac != "" {
+		return "a partir de " + source + " (" + name + ", MAC " + mac + ")"
+	}
+	if name != "" {
+		return "a partir de " + source + " (" + name + ")"
+	}
+	if mac != "" {
+		return "a partir de " + source + " (MAC " + mac + ")"
+	}
+	return "a partir de " + source
+}
+
+func originClause(login routeros.Login, username string, reader string, readerKnown bool) string {
+	if !readerKnown || displaySource(login.Source) == "" || displaySource(login.Source) != reader {
+		return ""
+	}
+	if !login.Failed && login.User == username && strings.EqualFold(login.Via, "ssh") {
+		return " Esse endereço é o da sessão que fez esta leitura."
+	}
+	return " Esse endereço é o da máquina que fez esta leitura."
+}
+
+func readerAddress(username string, sessions []routeros.Session) (string, bool) {
+	if username == "" {
+		return "", false
+	}
+	seen := map[string]struct{}{}
+	only := ""
+	for _, session := range sessions {
+		if session.User != username || !strings.EqualFold(session.Via, "ssh") {
+			continue
+		}
+		address := displaySource(session.Address)
+		if address == "" {
+			continue
+		}
+		if _, found := seen[address]; found {
+			continue
+		}
+		seen[address] = struct{}{}
+		only = address
+	}
+	if len(seen) != 1 {
+		return "", false
+	}
+	return only, true
+}
+
+func deviceAt(devices []routeros.Device, address string) (routeros.Device, bool) {
+	var chosen routeros.Device
+	found := false
+	for _, device := range devices {
+		if device.Address != address {
+			continue
+		}
+		if !found || (chosen.Name == "" && device.Name != "") {
+			chosen = device
+			found = true
+		}
+	}
+	return chosen, found
+}
+
+func displaySource(value string) string {
+	if value == "" || len(value) > 64 || strings.ContainsAny(value, " \t\r\n@<>") {
+		return ""
+	}
+	return value
+}
+
+func seenAtText(at time.Time) string {
+	return " Visto às " + at.UTC().Format("02/01 15:04 UTC") + "."
 }
 
 func firmwareNotice(routerID string, name string, previous versionMemory, current versionMemory, packages []routeros.Package, at time.Time) pendingNotice {

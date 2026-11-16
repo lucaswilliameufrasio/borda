@@ -13,7 +13,7 @@ func TestShouldParseActiveRouteAndRejectWritesInScript(t *testing.T) {
 	if !contains(script, `/ping address="192.0.2.1"`) || !contains(script, "proplist=received") {
 		t.Fatal("script missing check")
 	}
-	if !contains(script, `/log find where message~"logged in"`) || !contains(script, "/system package find") || !contains(script, "/system package update get installed-version") {
+	if !contains(script, `/log find where message~"logged in"`) || !contains(script, `/log find where message~"login failure"`) || !contains(script, "/user active find") || !contains(script, "/system package find") || !contains(script, "/system package update get installed-version") {
 		t.Fatal("script missing login or package read")
 	}
 	for _, line := range splitLines(script) {
@@ -51,11 +51,18 @@ func TestShouldParseActiveRouteAndRejectWritesInScript(t *testing.T) {
 		t.Fatal("check")
 	}
 	watched := ParseReading("login\t12:00:01\tuser admin logged in from 192.0.2.10 via ssh\n" +
-		"login\t12:00:02\tlogin failure for user admin from 192.0.2.10 via ssh\n" +
+		"failure\t12:00:02\tlogin failure for user admin from 192.0.2.10 via ssh\n" +
+		"session\treader\t192.0.2.10\tssh\n" +
 		"package\trouteros\t7.1\n" +
 		"update\t7.1\t7.2\n")
-	if len(watched.Logins) != 1 || watched.Logins[0].User != "admin" || watched.Logins[0].Via != "ssh" || watched.Logins[0].Time != "12:00:01" {
+	if len(watched.Logins) != 2 || watched.Logins[0].User != "admin" || watched.Logins[0].Via != "ssh" || watched.Logins[0].Time != "12:00:01" || watched.Logins[0].Source != "192.0.2.10" || watched.Logins[0].Failed {
 		t.Fatalf("logins %#v", watched.Logins)
+	}
+	if !watched.Logins[1].Failed || watched.Logins[1].Source != "192.0.2.10" || watched.Logins[1].Time != "12:00:02" {
+		t.Fatalf("failure %#v", watched.Logins[1])
+	}
+	if len(watched.Sessions) != 1 || watched.Sessions[0].User != "reader" || watched.Sessions[0].Address != "192.0.2.10" || watched.Sessions[0].Via != "ssh" {
+		t.Fatalf("sessions %#v", watched.Sessions)
 	}
 	if len(watched.Packages) != 1 || watched.Packages[0].Name != "routeros" || watched.Packages[0].Version != "7.1" {
 		t.Fatalf("packages %#v", watched.Packages)

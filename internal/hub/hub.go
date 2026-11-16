@@ -267,7 +267,7 @@ func (store *Store) Snapshot(ctx context.Context, id string) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	filled.Devices = &devices
-	watchNotices, err := store.noteWatch(router.ID, filled.Name, reading)
+	watchNotices, err := store.noteWatch(router.ID, filled.Name, router.Username, reading)
 	if err != nil {
 		return Snapshot{}, err
 	}

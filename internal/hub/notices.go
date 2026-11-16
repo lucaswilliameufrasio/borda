@@ -171,7 +171,7 @@ func pathChangeNotice(routerID string, snapshot Snapshot, next pathObservation, 
 	return pendingNotice{
 		key:   noticeKey("path", routerID, material, at),
 		title: "Troca de caminho",
-		text:  pathChangeText(snapshot),
+		text:  pathChangeText(snapshot) + seenAtText(at),
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/lucaswilliameufrasio/borda/internal/routeros"
 	"github.com/lucaswilliameufrasio/borda/internal/secret"
@@ -266,7 +267,7 @@ func TestShouldSkipThePostWhenTheRouterVaultHasNoToken(t *testing.T) {
 	}
 }
 
-func TestShouldPostALoginOnceWithoutTheSourceAddress(t *testing.T) {
+func TestShouldPostALoginOnceWithTheSourceAddress(t *testing.T) {
 	posts := &postLog{}
 	messages := httptest.NewServer(posts.handler(http.StatusAccepted))
 	defer messages.Close()
@@ -302,18 +303,101 @@ func TestShouldPostALoginOnceWithoutTheSourceAddress(t *testing.T) {
 	if err := json.Unmarshal(got[0].body, &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload.Data.Title != "Acesso ao roteador" || payload.Data.Text != "Borda: o usuário admin entrou por winbox." {
+	want := "Borda: o usuário admin entrou por winbox às 12:05:00 no relógio do roteador, a partir de 192.0.2.10."
+	if payload.Data.Title != "Acesso ao roteador" || payload.Data.Text != want {
 		t.Fatalf("payload %#v", payload)
 	}
-	if strings.Contains(string(got[0].body), "192.0.2.10") || strings.Contains(got[0].header.Get("Idempotency-Key"), "192.0.2.10") {
-		t.Fatal("login notice contains the source address")
+	if !strings.Contains(string(got[0].body), "192.0.2.10") || strings.Contains(got[0].header.Get("Idempotency-Key"), "192.0.2.10") {
+		t.Fatal("login notice hid the source address or put it in the idempotency key")
 	}
 	state, err := os.ReadFile(store.noticeStatePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(state), "192.0.2.10") || strings.Contains(string(state), applicationKey) {
-		t.Fatal("notice state contains a secret or a source address")
+	if strings.Contains(string(state), applicationKey) {
+		t.Fatal("notice state contains the application key")
+	}
+}
+
+func TestShouldNameTheDeviceAndTheReadingSession(t *testing.T) {
+	posts := &postLog{}
+	messages := httptest.NewServer(posts.handler(http.StatusAccepted))
+	defer messages.Close()
+	vault := httptest.NewServer(vaultHandler(true))
+	defer vault.Close()
+	store, router := openNoticeStore(t, messages.URL, vault.URL, vault.Client(), true)
+	memory := store.reader.(*routeros.Memory)
+	memory.Set("edge.example", cableReading("1"))
+	if _, err := store.Snapshot(context.Background(), router.ID); err != nil {
+		t.Fatal(err)
+	}
+	memory.Set("edge.example", cableReading("1")+
+		"lease\t192.0.2.20\tAA:BB:CC:DD:EE:FF\tphone\n"+
+		"session\treader\t192.0.2.10\tssh\n"+
+		"login\t12:05:00\tuser admin logged in from 192.0.2.20 via ssh\n"+
+		"login\t12:07:00\tuser reader logged in from 192.0.2.10 via ssh\n"+
+		"login\t12:08:00\tuser reader logged in from 192.0.2.10 via winbox\n"+
+		"failure\t12:06:00\tlogin failure for user admin from 192.0.2.10 via ssh\n")
+	if _, err := store.Snapshot(context.Background(), router.ID); err != nil {
+		t.Fatal(err)
+	}
+	got := posts.list()
+	if len(got) != 4 {
+		t.Fatalf("posts %d", len(got))
+	}
+	texts := make([]string, 0, len(got))
+	titles := make([]string, 0, len(got))
+	for _, post := range got {
+		var payload noticePayload
+		if err := json.Unmarshal(post.body, &payload); err != nil {
+			t.Fatal(err)
+		}
+		titles = append(titles, payload.Data.Title)
+		texts = append(texts, payload.Data.Text)
+	}
+	if titles[0] != "Acesso ao roteador" || texts[0] != "Borda: o usuário admin entrou por ssh às 12:05:00 no relógio do roteador, a partir de 192.0.2.20 (phone, MAC AA:BB:CC:DD:EE:FF)." {
+		t.Fatalf("device notice %s %s", titles[0], texts[0])
+	}
+	if titles[1] != "Acesso ao roteador" || texts[1] != "Borda: o usuário reader entrou por ssh às 12:07:00 no relógio do roteador, a partir de 192.0.2.10. Esse endereço é o da sessão que fez esta leitura." {
+		t.Fatalf("session notice %s %s", titles[1], texts[1])
+	}
+	if titles[2] != "Acesso ao roteador" || texts[2] != "Borda: o usuário reader entrou por winbox às 12:08:00 no relógio do roteador, a partir de 192.0.2.10. Esse endereço é o da máquina que fez esta leitura." {
+		t.Fatalf("machine notice %s %s", titles[2], texts[2])
+	}
+	if titles[3] != "Falha de acesso" || texts[3] != "Borda: falha de entrada do usuário admin por ssh às 12:06:00 no relógio do roteador, a partir de 192.0.2.10. Esse endereço é o da máquina que fez esta leitura." {
+		t.Fatalf("failure notice %s %s", titles[3], texts[3])
+	}
+}
+
+func TestShouldKeepAnAlreadySeenLoginWhenTheFingerprintGainsASource(t *testing.T) {
+	posts := &postLog{}
+	messages := httptest.NewServer(posts.handler(http.StatusAccepted))
+	defer messages.Close()
+	vault := httptest.NewServer(vaultHandler(true))
+	defer vault.Close()
+	store, router := openNoticeStore(t, messages.URL, vault.URL, vault.Client(), true)
+	memory := store.reader.(*routeros.Memory)
+	memory.Set("edge.example", cableReading("1"))
+	if _, err := store.Snapshot(context.Background(), router.ID); err != nil {
+		t.Fatal(err)
+	}
+	store.loginSeen[router.ID] = loginMemory{Known: true, Seen: []string{"12:00:01\nadmin\nssh"}}
+	memory.Set("edge.example", cableReading("1")+
+		"login\t12:00:01\tuser admin logged in from 192.0.2.10 via ssh\n"+
+		"login\t12:09:00\tuser admin logged in from 192.0.2.40 via ssh\n")
+	if _, err := store.Snapshot(context.Background(), router.ID); err != nil {
+		t.Fatal(err)
+	}
+	got := posts.list()
+	if len(got) != 1 {
+		t.Fatalf("posts %d", len(got))
+	}
+	var payload noticePayload
+	if err := json.Unmarshal(got[0].body, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Data.Text != "Borda: o usuário admin entrou por ssh às 12:09:00 no relógio do roteador, a partir de 192.0.2.40." {
+		t.Fatalf("payload %#v", payload)
 	}
 }
 
@@ -382,7 +466,7 @@ func TestShouldPostFirmwareOncePerVersion(t *testing.T) {
 	if err := json.Unmarshal(got[0].body, &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload.Data.Title != "Firmware instalado" || payload.Data.Text != "Borda passou para 7.1. Pacotes: routeros 7.1." {
+	if payload.Data.Title != "Firmware instalado" || payload.Data.Text != "Borda passou para 7.1. Pacotes: routeros 7.1. Visto às 16/11 03:20 UTC." {
 		t.Fatalf("firmware %#v", payload)
 	}
 	memory.Set("edge.example", versionReading("7.1", "7.2"))
@@ -399,7 +483,7 @@ func TestShouldPostFirmwareOncePerVersion(t *testing.T) {
 	if err := json.Unmarshal(got[1].body, &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload.Data.Title != "Atualização disponível" || payload.Data.Text != "Borda pode atualizar de 7.1 para 7.2." {
+	if payload.Data.Title != "Atualização disponível" || payload.Data.Text != "Borda pode atualizar de 7.1 para 7.2. Visto às 16/11 03:20 UTC." {
 		t.Fatalf("update %#v", payload)
 	}
 	for _, post := range got {
@@ -458,7 +542,7 @@ func assertPathPost(t *testing.T, post postedNotice, routerID string) {
 	if payload.Data.Title != "Troca de caminho" {
 		t.Fatalf("title %q", payload.Data.Title)
 	}
-	want := "Borda passou para lte1, distância 2. A checagem não responde. A reserva lte1 está no ar."
+	want := "Borda passou para lte1, distância 2. A checagem não responde. A reserva lte1 está no ar. Visto às 16/11 03:20 UTC."
 	if payload.Data.Text != want {
 		t.Fatalf("text %q", payload.Data.Text)
 	}
@@ -477,6 +561,11 @@ func openNoticeStore(t *testing.T, messagesURL string, vaultURL string, client *
 		t.Fatal(err)
 	}
 	store, err := Open(dir, secret.NewKeeper(dir, secret.NewMemoryKeyring(), client), routeros.NewMemory())
+	if err == nil {
+		store.now = func() time.Time {
+			return time.Date(2026, 11, 16, 3, 20, 0, 0, time.UTC)
+		}
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
